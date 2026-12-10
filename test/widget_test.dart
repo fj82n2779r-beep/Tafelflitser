@@ -45,6 +45,8 @@ Future<void> _type(WidgetTester tester, int value) async {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('vertalingen', () {
     test('elke tekst heeft alle talen, niets leeg', () {
       for (final k in L.debugKeys) {
