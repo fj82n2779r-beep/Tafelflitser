@@ -111,7 +111,9 @@ class SettingsScreen extends StatelessWidget {
           const SizedBox(height: 10),
           Chunky(
             padding: const EdgeInsets.fromLTRB(16, 14, 8, 6),
-            child: Column(
+            child: Material(
+              type: MaterialType.transparency,
+              child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(l.t('settings.flashTime', {'n': '${k.flashSeconds}'})),
@@ -142,6 +144,7 @@ class SettingsScreen extends StatelessWidget {
                   onChanged: app.setTyping,
                 ),
               ],
+            ),
             ),
           ),
           const SizedBox(height: 22),

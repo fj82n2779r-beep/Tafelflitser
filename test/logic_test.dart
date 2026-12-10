@@ -120,7 +120,7 @@ void main() {
         h = addHistory(h, i.isEven);
       }
       expect(h.length, historySize);
-      expect(h.endsWith('01'), isTrue);
+      expect(h.endsWith('10'), isTrue); // i = 48 goed, i = 49 fout
     });
 
     test('kapotte opslag wordt opgeschoond', () {

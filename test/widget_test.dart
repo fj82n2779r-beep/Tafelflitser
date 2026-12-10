@@ -101,8 +101,10 @@ void main() {
       }
       expect(find.byKey(const ValueKey('mode-practice')), findsOneWidget);
       expect(find.byKey(const ValueKey('mode-choice')), findsOneWidget);
+      final list = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('mode-flash')), 200, scrollable: list);
       expect(find.byKey(const ValueKey('mode-flash')), findsOneWidget);
-      await tester.scrollUntilVisible(find.byKey(const ValueKey('open-book')), 200, scrollable: find.byType(Scrollable).first);
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('open-book')), 200, scrollable: list);
       expect(find.byKey(const ValueKey('open-book')), findsOneWidget);
     });
 
