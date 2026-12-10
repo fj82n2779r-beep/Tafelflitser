@@ -1,0 +1,107 @@
+# Cloud-build voor iOS: bouwt Tafelflitser op een Mac van Codemagic en zet hem op TestFlight.
+# Vooraf (zie README.md):
+#   1. App Store Connect API-sleutel: dezelfde integratie als PlateMetry ("PlateMetry ASC") werkt ook hier.
+#   2. Code signing identities: App Store-profiel voor nl.tafelflitser.app.
+#   3. Hieronder APP_STORE_APPLE_ID invullen (App Store Connect > App-informatie > Apple ID).
+
+workflows:
+  # 1) Controle (handmatig): controleert de code en bouwt iOS zonder ondertekening.
+  controle:
+    name: Controle (zonder Apple-account)
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: iOS-projectbestanden aanmaken
+        script: |
+          if [ ! -d ios ]; then
+            flutter create --platforms=ios --org nl.tafelflitser --project-name tafelflitser .
+          fi
+          rm -rf ios/Runner/Assets.xcassets/AppIcon.appiconset
+          cp -R assets/ios/AppIcon.appiconset ios/Runner/Assets.xcassets/AppIcon.appiconset
+      - name: Pakketten ophalen
+        script: flutter pub get
+      - name: Code controleren
+        script: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Tests
+        script: flutter test
+      - name: Bouwen zonder ondertekening
+        script: flutter build ios --release --no-codesign
+
+  # 2) TestFlight: start vanzelf bij elke push naar main (en kan ook handmatig).
+  ios-testflight:
+    name: iOS naar TestFlight
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: PlateMetry ASC
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: nl.tafelflitser.app
+      vars:
+        BUNDLE_ID: nl.tafelflitser.app
+        APP_STORE_APPLE_ID: "VUL_IN"
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+    scripts:
+      - name: iOS-projectbestanden aanmaken (eenmalig per build)
+        script: |
+          if [ ! -d ios ]; then
+            flutter create --platforms=ios --org nl.tafelflitser --project-name tafelflitser .
+          fi
+          sed -i '' "s/PRODUCT_BUNDLE_IDENTIFIER = nl.tafelflitser.tafelflitser;/PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE_ID;/" ios/Runner.xcodeproj/project.pbxproj
+          PLIST=ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Tafelflitser" $PLIST
+          /usr/libexec/PlistBuddy -c "Delete :ITSAppUsesNonExemptEncryption" $PLIST || true
+          /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" $PLIST
+          # Talen van de app (voor iOS-instellingen en de App Store)
+          /usr/libexec/PlistBuddy -c "Delete :CFBundleLocalizations" $PLIST || true
+          /usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations array" $PLIST
+          I=0
+          for L in nl en de fr es; do
+            /usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations:$I string $L" $PLIST
+            I=$((I + 1))
+          done
+          # iPhone alleen staand; iPad mag alle kanten op (eis van Apple voor iPad)
+          /usr/libexec/PlistBuddy -c "Delete :UISupportedInterfaceOrientations" $PLIST || true
+          /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations array" $PLIST
+          /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations:0 string UIInterfaceOrientationPortrait" $PLIST
+      - name: App-icoon plaatsen
+        script: |
+          rm -rf ios/Runner/Assets.xcassets/AppIcon.appiconset
+          cp -R assets/ios/AppIcon.appiconset ios/Runner/Assets.xcassets/AppIcon.appiconset
+      - name: Pakketten ophalen
+        script: flutter pub get
+      - name: Code controleren
+        script: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Tests
+        script: flutter test
+      - name: Ondertekening instellen
+        script: xcode-project use-profiles
+      - name: Bouwen
+        script: |
+          LATEST=0
+          case "$APP_STORE_APPLE_ID" in
+            ''|*[!0-9]*) echo "APP_STORE_APPLE_ID nog niet ingevuld, buildnummer 1" ;;
+            *) LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" 2>/dev/null || echo 0) ;;
+          esac
+          flutter build ipa --release \
+            --build-name=1.0.0 \
+            --build-number=$((LATEST + 1)) \
+            --export-options-plist=/Users/builder/export_options.plist
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
