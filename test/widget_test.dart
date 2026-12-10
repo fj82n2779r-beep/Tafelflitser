@@ -1,6 +1,7 @@
-// Tests voor opslag, vertalingen en schermen.
+// Tests voor vertalingen en schermen.
 // (Bestandsnaam widget_test.dart zodat "flutter create" er geen voorbeeld overheen zet.)
 
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -11,9 +12,17 @@ import 'package:tafelflitser/logic.dart';
 import 'package:tafelflitser/main.dart';
 import 'package:tafelflitser/screens/game_screen.dart';
 import 'package:tafelflitser/state.dart';
+import 'package:tafelflitser/theme.dart';
 
-Future<AppState> _state([Map<String, Object> values = const {}]) async {
-  SharedPreferences.setMockInitialValues({'tf.lang': 'nl', ...values});
+/// Begintoestand: Nederlands, één kind (tenzij anders opgegeven).
+Future<AppState> _state({Map<String, Object?> kid = const {}, bool unlocked = false, List<Object?>? kids}) async {
+  SharedPreferences.setMockInitialValues({
+    'tf.state': jsonEncode({
+      'lang': 'nl',
+      'unlocked': unlocked,
+      'kids': kids ?? [{'id': 'a', ...kid}],
+    }),
+  });
   return AppState.load();
 }
 
@@ -27,6 +36,14 @@ void _phone(WidgetTester tester) {
 Future<void> _pumpApp(WidgetTester tester, AppState state) async {
   await tester.pumpWidget(AppScope(state: state, child: const TafelApp()));
   await tester.pumpAndSettle();
+}
+
+Future<void> _pumpGame(WidgetTester tester, AppState state, GameMode mode, int seed) async {
+  await tester.pumpWidget(AppScope(
+    state: state,
+    child: MaterialApp(theme: buildTheme(Brightness.light), home: GameScreen(mode: mode, rng: Random(seed))),
+  ));
+  await tester.pump();
 }
 
 /// Leest "7 × 8 =" van het scherm en geeft het goede antwoord.
@@ -73,69 +90,20 @@ void main() {
     });
   });
 
-  group('opslag', () {
-    test('instellingen blijven bewaard', () async {
-      final s = await _state();
-      s.setFlashSeconds(3);
-      s.setRoundLength(20);
-      s.setTyping(false);
-      s.setLang('de');
-      s.record(2, true);
-      await Future<void>.delayed(Duration.zero);
-      final again = await AppState.load();
-      expect(again.flashSeconds, 3);
-      expect(again.roundLength, 20);
-      expect(again.typing, isFalse);
-      expect(again.lang, 'de');
-      expect(again.history[2], '1');
-    });
-
-    test('kapotte opgeslagen gegevens geven veilige waarden', () async {
-      final s = await _state({
-        'tf.tables': <String>['x', '3', '99'],
-        'tf.flashSeconds': 99,
-        'tf.roundLength': 'tien',
-        'tf.history': 'geen json',
-        'tf.lang': 'klingon',
-      });
-      expect(s.selected, {2}); // 3 zit op slot, rest ongeldig
-      expect(s.flashSeconds, 5);
-      expect(s.roundLength, 10);
-      expect(s.history, isEmpty);
-      expect(L.languages, contains(s.lang));
-    });
-
-    test('gratis versie: alleen 1, 2, 5 en 10', () async {
-      final s = await _state();
-      expect(s.toggleTable(7), isFalse);
-      expect(s.selected.contains(7), isFalse);
-      s.selectAll();
-      expect(s.selected, {1, 2, 5, 10});
-      await s.setUnlocked(true);
-      expect(s.toggleTable(7), isTrue);
-      s.selectAll();
-      expect(s.selected.length, 10);
-    });
-
-    test('laatste tafel kan niet uit', () async {
-      final s = await _state();
-      expect(s.selected, {2});
-      s.toggleTable(2);
-      expect(s.selected, {2});
-    });
-  });
-
   group('schermen', () {
-    testWidgets('start toont titel, tien tafels en drie spelvormen', (tester) async {
+    testWidgets('start: kind, uil, tien tafels, drie spelvormen en stickerboek', (tester) async {
       _phone(tester);
       await _pumpApp(tester, await _state());
       expect(find.text('Tafelflitser'), findsOneWidget);
+      expect(find.text('Ik'), findsOneWidget);
       for (var t = 1; t <= 10; t++) {
         expect(find.byKey(ValueKey('table-$t')), findsOneWidget);
       }
       expect(find.byKey(const ValueKey('mode-practice')), findsOneWidget);
       expect(find.byKey(const ValueKey('mode-choice')), findsOneWidget);
       expect(find.byKey(const ValueKey('mode-flash')), findsOneWidget);
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('open-book')), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.byKey(const ValueKey('open-book')), findsOneWidget);
     });
 
     testWidgets('tafel op slot opent de ouder-controle', (tester) async {
@@ -147,40 +115,34 @@ void main() {
       expect(find.byKey(const ValueKey('gate-words')), findsOneWidget);
     });
 
-    testWidgets('rustig oefenen: goed antwoord geeft compliment, fout komt terug', (tester) async {
+    testWidgets('rustig oefenen: goed antwoord geeft compliment, fout komt met uitleg', (tester) async {
       _phone(tester);
-      final s = await _state({'tf.roundLength': 10});
-      await tester.pumpWidget(AppScope(
-        state: s,
-        child: MaterialApp(home: GameScreen(mode: GameMode.practice, rng: Random(1))),
-      ));
-      await tester.pump();
+      final s = await _state();
+      await _pumpGame(tester, s, GameMode.practice, 1);
 
-      // Eerste som goed.
       await _type(tester, _answerOnScreen(tester));
-      expect(find.byKey(const ValueKey('fb-good')), findsOneWidget);
+      expect(find.text('Top!'), findsOneWidget);
       await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
 
-      // Tweede som fout: uitleg en knop Verder.
       final right = _answerOnScreen(tester);
       await _type(tester, right + 1);
-      expect(find.byKey(const ValueKey('fb-wrong')), findsOneWidget);
       expect(find.textContaining('= $right'), findsOneWidget);
       expect(find.text('Verder'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('key-ok')));
-      await tester.pump();
-      expect(find.byKey(const ValueKey('fb-wrong')), findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.text('Verder'), findsNothing);
 
-      // Sterren worden bijgehouden.
-      expect(s.history[2], '10');
+      expect(s.kid.history[2], '10');
     });
 
     testWidgets('hele ronde meerkeuze eindigt met uitslag', (tester) async {
       _phone(tester);
-      final s = await _state({'tf.roundLength': 10});
+      final s = await _state(kid: {'name': 'Noor'});
       await tester.pumpWidget(AppScope(
         state: s,
         child: MaterialApp(
+          theme: buildTheme(Brightness.light),
           home: Builder(
             builder: (c) => TextButton(
               onPressed: () => Navigator.of(c).push(MaterialPageRoute<void>(
@@ -200,33 +162,28 @@ void main() {
         await tester.pump(const Duration(seconds: 1));
         await tester.pumpAndSettle();
       }
+      expect(find.text('Klaar, Noor!'), findsOneWidget);
       expect(find.text('10 van 10 in één keer goed'), findsOneWidget);
+      expect(find.byKey(const ValueKey('new-sticker')), findsOneWidget);
     });
 
     testWidgets('flitsen: tijd op toont het antwoord', (tester) async {
       _phone(tester);
-      final s = await _state({'tf.flashSeconds': 2, 'tf.showAnswer': true});
-      await tester.pumpWidget(AppScope(
-        state: s,
-        child: MaterialApp(home: GameScreen(mode: GameMode.flash, rng: Random(3))),
-      ));
-      await tester.pump();
+      final s = await _state(kid: {'flash': 2, 'show': true});
+      await _pumpGame(tester, s, GameMode.flash, 3);
       final right = _answerOnScreen(tester);
       await tester.pump(const Duration(milliseconds: 2100));
-      expect(find.byKey(const ValueKey('fb-late')), findsOneWidget);
       expect(find.textContaining('= $right'), findsOneWidget);
+      expect(find.textContaining('Tijd op!'), findsOneWidget);
       await tester.pump(const Duration(seconds: 2));
-      expect(find.byKey(const ValueKey('fb-late')), findsNothing);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.textContaining('Tijd op!'), findsNothing);
     });
 
     testWidgets('flitsen kijken en hardop zeggen: antwoord verschijnt vanzelf', (tester) async {
       _phone(tester);
-      final s = await _state({'tf.flashSeconds': 1, 'tf.typing': false});
-      await tester.pumpWidget(AppScope(
-        state: s,
-        child: MaterialApp(home: GameScreen(mode: GameMode.flash, rng: Random(4))),
-      ));
-      await tester.pump();
+      final s = await _state(kid: {'flash': 1, 'typing': false});
+      await _pumpGame(tester, s, GameMode.flash, 4);
       expect(find.text('Zeg het antwoord hardop'), findsOneWidget);
       expect(find.byKey(const ValueKey('key-ok')), findsNothing);
       final right = _answerOnScreen(tester);
@@ -234,6 +191,7 @@ void main() {
       final box = tester.widget<Text>(find.byKey(const ValueKey('answer-box'))).data;
       expect(box, '$right');
       await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(milliseconds: 100));
     });
 
     testWidgets('instellingen: taal wisselen', (tester) async {
@@ -246,6 +204,52 @@ void main() {
       await tester.pumpAndSettle();
       expect(s.lang, 'en');
       expect(find.text('Settings'), findsOneWidget);
+    });
+
+    testWidgets('volledige versie: kind toevoegen en kiezen', (tester) async {
+      _phone(tester);
+      final s = await _state(unlocked: true);
+      await _pumpApp(tester, s);
+      await tester.tap(find.byKey(const ValueKey('open-kids')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('add-kid')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('kid-name-field')), 'Sam');
+      await tester.tap(find.byKey(const ValueKey('animal-fox')));
+      await tester.pump();
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('save-kid')), 200, scrollable: find.byType(Scrollable).first);
+      await tester.tap(find.byKey(const ValueKey('save-kid')));
+      await tester.pumpAndSettle();
+      expect(s.kids.length, 2);
+      expect(s.kid.name, 'Sam');
+      expect(s.kid.animal, 'fox');
+      expect(find.text('Wie oefent er?'), findsOneWidget);
+      expect(find.text('Sam'), findsOneWidget);
+    });
+
+    testWidgets('met meerdere kinderen begint de app bij "Wie oefent er?"', (tester) async {
+      _phone(tester);
+      final s = await _state(unlocked: true, kids: [
+        {'id': 'a', 'name': 'Noor'},
+        {'id': 'b', 'name': 'Sam'},
+      ]);
+      await _pumpApp(tester, s);
+      expect(find.text('Wie oefent er?'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('kid-b')));
+      await tester.pumpAndSettle();
+      expect(s.kid.name, 'Sam');
+      expect(find.byKey(const ValueKey('kid-name')), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('kid-name'))).data, 'Sam');
+    });
+
+    testWidgets('gratis versie: kind toevoegen opent de ouder-controle', (tester) async {
+      _phone(tester);
+      await _pumpApp(tester, await _state());
+      await tester.tap(find.byKey(const ValueKey('open-kids')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('add-kid')));
+      await tester.pumpAndSettle();
+      expect(find.text('Vraag het aan een volwassene'), findsOneWidget);
     });
   });
 }

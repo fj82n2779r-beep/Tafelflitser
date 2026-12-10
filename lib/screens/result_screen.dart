@@ -1,119 +1,155 @@
-// Uitslag van een ronde: sterren, score en sommen om nog te oefenen.
+// Uitslag van een ronde: juichende Flitsuil, sterren, score, nieuwe sticker,
+// sommen om nog te oefenen en confetti bij een goede ronde.
 
 import 'package:flutter/material.dart';
 
+import '../art.dart';
 import '../l10n.dart';
 import '../logic.dart';
+import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'game_screen.dart';
 
 class ResultScreen extends StatelessWidget {
-  const ResultScreen({super.key, required this.mode, required this.round, required this.lookOnly});
+  const ResultScreen({
+    super.key,
+    required this.mode,
+    required this.round,
+    required this.lookOnly,
+    this.newSticker,
+  });
 
   final GameMode mode;
   final Round round;
   final bool lookOnly;
+  final int? newSticker;
 
   @override
   Widget build(BuildContext context) {
-    final l = L.of(context);
+    final app = AppScope.of(context);
+    final l = L(app.lang);
+    final pal = Pal.of(context);
+    final k = app.kid;
     final stars = starsFor(round.firstTryCorrect, round.length);
     final mistakes = round.mistakes;
+    final great = lookOnly || stars >= 2;
+    final title = k.name == null ? l.t('result.title') : l.t('result.titleKid', {'name': k.name!});
 
-    return Scaffold(
-      appBar: AppBar(automaticallyImplyLeading: false, title: Text(l.t('result.title'))),
-      body: SafeArea(
-        child: Narrow(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+    return Stack(
+      children: [
+        SkyScaffold(
+          body: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
             children: [
-              Panel(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+              Center(
+                child: Motion(
+                  kind: MotionKind.hop,
+                  child: Owl(mood: great ? OwlMood.cheer : OwlMood.happy, size: 120),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                title,
+                key: const ValueKey('result-title'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w700, height: 1.1),
+              ),
+              const SizedBox(height: 14),
+              Chunky(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
                 child: Column(
                   children: [
-                    if (lookOnly) ...[
-                      const Icon(Icons.bolt_rounded, size: 72, color: C.sun),
-                      const SizedBox(height: 10),
+                    if (lookOnly)
                       Text(
                         l.t('result.looked', {'n': '${round.position}'}),
                         key: const ValueKey('result-text'),
                         textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
-                      ),
-                    ] else ...[
+                        style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w700),
+                      )
+                    else ...[
                       Semantics(
                         label: l.t('stars.label', {'n': '$stars'}),
-                        child: StarRow(stars: stars, size: 64),
+                        child: ExcludeSemantics(child: StarRow(stars: stars, size: 64)),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 10),
                       Text(
-                        l.t('result.score', {
-                          'c': '${round.firstTryCorrect}',
-                          'n': '${round.length}',
-                        }),
+                        l.t('result.score', {'c': '${round.firstTryCorrect}', 'n': '${round.length}'}),
                         key: const ValueKey('result-text'),
                         textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+                        style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w700),
                       ),
-                      if (mistakes.isEmpty) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          l.t('result.perfect'),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 17, color: C.good, fontWeight: FontWeight.w700),
-                        ),
-                      ],
+                      const SizedBox(height: 6),
+                      Text(
+                        mistakes.isEmpty ? l.t('result.perfect') : l.t('owl.keepGoing'),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: C.good),
+                      ),
                     ],
                   ],
                 ),
               ),
-              if (!lookOnly && mistakes.isNotEmpty) ...[
-                const SizedBox(height: 20),
-                Text(
-                  l.t('result.mistakes'),
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              if (newSticker != null) ...[
+                const SizedBox(height: 16),
+                Chunky(
+                  key: const ValueKey('new-sticker'),
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                  child: Row(
+                    children: [
+                      Sticker(table: newSticker!, earned: true, size: 64),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Text(l.t('sticker.new'), style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700)),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 10),
+              ],
+              if (!lookOnly && mistakes.isNotEmpty) ...[
+                const SizedBox(height: 22),
+                Text(l.t('result.mistakes'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 12),
                 Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+                  spacing: 10,
+                  runSpacing: 12,
                   children: [
                     for (final q in mistakes)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                         decoration: BoxDecoration(
-                          color: C.card,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: C.table(q.table), width: 2),
+                          color: pal.card,
+                          borderRadius: BorderRadius.circular(16),
+                          boxShadow: [BoxShadow(color: C.table(q.table), offset: const Offset(0, 4))],
                         ),
                         child: Text(
                           '${q.factor} × ${q.table} = ${q.answer}',
-                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
                         ),
                       ),
                   ],
                 ),
               ],
               const SizedBox(height: 28),
-              FilledButton.icon(
+              BigButton(
                 key: const ValueKey('again'),
-                icon: const Icon(Icons.replay_rounded),
-                label: Text(l.t('result.again')),
-                onPressed: () => Navigator.of(context).pushReplacement(
+                label: l.t('result.again'),
+                icon: Icons.replay_rounded,
+                onTap: () => Navigator.of(context).pushReplacement(
                   MaterialPageRoute<void>(builder: (_) => GameScreen(mode: mode)),
                 ),
               ),
-              const SizedBox(height: 10),
-              OutlinedButton(
+              const SizedBox(height: 14),
+              BigButton(
                 key: const ValueKey('home'),
-                onPressed: () => Navigator.of(context).pop(),
-                child: Text(l.t('result.home')),
+                label: l.t('result.home'),
+                primary: false,
+                onTap: () => Navigator.of(context).pop(),
               ),
             ],
           ),
         ),
-      ),
+        if (great || newSticker != null) const Positioned.fill(child: Confetti()),
+      ],
     );
   }
 }

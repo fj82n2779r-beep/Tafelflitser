@@ -27,7 +27,8 @@ class TafelApp extends StatelessWidget {
     return MaterialApp(
       title: L(app.lang).t('app.title'),
       debugShowCheckedModeBanner: false,
-      theme: buildTheme(),
+      theme: buildTheme(Brightness.light),
+      darkTheme: buildTheme(Brightness.dark),
       locale: Locale(app.lang),
       supportedLocales: [for (final l in L.languages) Locale(l)],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,

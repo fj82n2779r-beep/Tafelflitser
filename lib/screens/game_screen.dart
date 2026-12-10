@@ -1,4 +1,4 @@
-// Het spel: rustig oefenen, meerkeuze en flitsen.
+// Het spel: rustig oefenen, meerkeuze en flitsen, met de Flitsuil als coach.
 
 import 'dart:async';
 import 'dart:math';
@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../art.dart';
 import '../l10n.dart';
 import '../logic.dart';
 import '../state.dart';
@@ -42,6 +43,9 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
   List<int> options = const [];
   _Fb fb = _Fb.none;
   int goodText = 0;
+  int bounce = 0; // verhoogt bij elk goed antwoord: uil springt
+  int shake = 0; // verhoogt bij elke fout: kaart schudt
+  int? newSticker;
   Timer? _next;
 
   bool get isFlash => widget.mode == GameMode.flash;
@@ -53,15 +57,11 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     super.initState();
     app = AppScope.read(context);
     rng = widget.rng ?? Random();
-    lookOnly = isFlash && !app.typing;
-    showAnswer = app.showAnswer;
-    round = Round(
-      tables: app.selected,
-      length: app.roundLength,
-      repeatMistakes: isPractice,
-      rng: rng,
-    );
-    clock = AnimationController(vsync: this, duration: Duration(seconds: app.flashSeconds))
+    final k = app.kid;
+    lookOnly = isFlash && !k.typing;
+    showAnswer = k.showAnswer;
+    round = Round(tables: k.selected, length: k.roundLength, repeatMistakes: isPractice, rng: rng);
+    clock = AnimationController(vsync: this, duration: Duration(seconds: k.flashSeconds))
       ..addStatusListener((s) {
         if (s == AnimationStatus.completed) _onTimeUp();
       });
@@ -90,7 +90,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     if (round.done) {
       Navigator.of(context).pushReplacement(
         MaterialPageRoute<void>(
-          builder: (_) => ResultScreen(mode: widget.mode, round: round, lookOnly: lookOnly),
+          builder: (_) => ResultScreen(mode: widget.mode, round: round, lookOnly: lookOnly, newSticker: newSticker),
         ),
       );
       return;
@@ -103,7 +103,10 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     if (lookOnly) {
       round.pass();
       if (showAnswer) {
-        setState(() => fb = _Fb.reveal);
+        setState(() {
+          fb = _Fb.reveal;
+          bounce++;
+        });
         _next = Timer(const Duration(milliseconds: 2000), _advance);
       } else {
         _advance();
@@ -118,18 +121,26 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     clock.stop();
     final retry = round.currentIsRetry;
     final ok = round.answer(value);
-    if (!retry) app.record(shown.table, ok);
+    if (!retry) {
+      final s = app.record(shown.table, ok);
+      newSticker ??= s;
+    }
     buzz(ok ? HapticFeedback.lightImpact() : HapticFeedback.mediumImpact());
     setState(() {
       fb = ok ? _Fb.good : (value == null ? _Fb.late : _Fb.wrong);
-      if (ok) goodText = (goodText + 1) % 3;
+      if (ok) {
+        goodText = (goodText + 1) % 3;
+        bounce++;
+      } else {
+        shake++;
+      }
     });
     if (ok) {
-      _next = Timer(const Duration(milliseconds: 750), _advance);
+      _next = Timer(const Duration(milliseconds: 800), _advance);
     } else if (isPractice) {
       // Rustig oefenen: het kind tikt zelf op Verder.
     } else {
-      final ms = (isChoice || showAnswer) ? 1900 : 1000;
+      final ms = (isChoice || showAnswer) ? 2000 : 1100;
       _next = Timer(Duration(milliseconds: ms), _advance);
     }
   }
@@ -165,18 +176,14 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     final hadNext = _next?.isActive ?? false;
     _next?.cancel();
     clock.stop();
-    final stop = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(l.t('game.quit.title')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(l.t('game.quit.no'))),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(l.t('game.quit'))),
-        ],
-      ),
+    final stop = await confirm(
+      context,
+      title: l.t('game.quit.title'),
+      yes: l.t('game.quit'),
+      no: l.t('game.quit.no'),
     );
     if (!mounted) return;
-    if (stop == true) {
+    if (stop) {
       Navigator.of(context).pop();
     } else if (hadNext) {
       _advance();
@@ -190,75 +197,107 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
   @override
   Widget build(BuildContext context) {
     final l = L.of(context);
-    final title = l.t(switch (widget.mode) {
-      GameMode.practice => 'mode.practice',
-      GameMode.choice => 'mode.choice',
-      GameMode.flash => 'mode.flash',
-    });
+    final pal = Pal.of(context);
+    final k = app.kid;
     final step = min(round.position + (fb == _Fb.none ? 1 : 0), round.total);
 
-    return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          key: const ValueKey('quit'),
-          tooltip: l.t('game.quit'),
-          icon: const Icon(Icons.close_rounded, size: 28),
-          onPressed: _quit,
-        ),
-        title: Text(title),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(26),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-            child: Semantics(
-              label: l.t('game.progress', {'i': '$step', 'n': '${round.total}'}),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: LinearProgressIndicator(
-                  value: round.total == 0 ? 0 : round.position / round.total,
-                  minHeight: 10,
-                  backgroundColor: C.line,
-                  color: C.good,
+    // Wat de uil zegt.
+    final q = shown;
+    final args = {'sum': _sum(q), 'ans': '${q.answer}'};
+    final allowAnswer = isPractice || isChoice || showAnswer;
+    var say = '';
+    var mood = OwlMood.wait;
+    var sayColor = pal.ink;
+    switch (fb) {
+      case _Fb.none:
+        say = lookOnly ? l.t('game.sayIt') : (round.position == 0 ? l.t('owl.go') : '');
+      case _Fb.good:
+        say = l.t('game.good${goodText + 1}');
+        mood = OwlMood.happy;
+        sayColor = C.good;
+      case _Fb.wrong:
+        say = allowAnswer ? l.t('game.wrong', args) : l.t('game.wrongPlain');
+        mood = OwlMood.help;
+        sayColor = C.bad;
+      case _Fb.late:
+        say = allowAnswer ? l.t('game.late', args) : l.t('game.latePlain');
+        mood = OwlMood.help;
+        sayColor = C.bad;
+      case _Fb.reveal:
+        say = '${_sum(q)} = ${q.answer}';
+        mood = OwlMood.happy;
+        sayColor = C.good;
+    }
+
+    return SkyScaffold(
+      maxWidth: 520,
+      body: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                IconChunk(key: const ValueKey('quit'), icon: Icons.close_rounded, label: l.t('game.quit'), onTap: _quit),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    children: [
+                      Semantics(
+                        label: l.t('game.progress', {'i': '$step', 'n': '${round.total}'}),
+                        child: _Bar(value: round.total == 0 ? 0 : round.position / round.total, color: C.good),
+                      ),
+                      if (isFlash) ...[
+                        const SizedBox(height: 8),
+                        AnimatedBuilder(
+                          animation: clock,
+                          builder: (_, __) => _Bar(
+                            value: fb == _Fb.none ? 1 - clock.value : 0,
+                            color: clock.value > 0.75 ? C.bad : C.sun,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                AnimalHead(animal: k.animal, color: k.color, size: 48),
+              ],
+            ),
+            const SizedBox(height: 6),
+            SizedBox(
+              height: 88,
+              child: Row(
+                children: [
+                  Motion(key: ValueKey('owl-$bounce'), kind: bounce == 0 ? MotionKind.none : MotionKind.hop, child: Owl(mood: mood, size: 72)),
+                  const SizedBox(width: 6),
+                  if (say.isNotEmpty)
+                    Flexible(
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Bubble(key: const ValueKey('owl-says'), text: say, color: sayColor, fontSize: 20),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Center(
+                child: Motion(
+                  key: ValueKey('card-$shake'),
+                  kind: shake == 0 ? MotionKind.none : MotionKind.shake,
+                  child: _questionCard(l, pal),
                 ),
               ),
             ),
-          ),
-        ),
-      ),
-      body: SafeArea(
-        child: Narrow(
-          maxWidth: 520,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-            child: Column(
-              children: [
-                if (isFlash) _countdown(),
-                Expanded(child: Center(child: _questionCard(l))),
-                SizedBox(height: 64, child: Center(child: _feedback(l))),
-                const SizedBox(height: 6),
-                _input(l),
-              ],
-            ),
-          ),
+            const SizedBox(height: 14),
+            _input(l),
+          ],
         ),
       ),
     );
   }
 
-  Widget _countdown() => AnimatedBuilder(
-        animation: clock,
-        builder: (_, __) => ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: LinearProgressIndicator(
-            value: fb == _Fb.none ? 1 - clock.value : 0,
-            minHeight: 12,
-            backgroundColor: C.line,
-            color: clock.value > 0.75 ? C.bad : C.sun,
-          ),
-        ),
-      );
-
-  Widget _questionCard(L l) {
+  Widget _questionCard(L l, Pal pal) {
     final q = shown;
     final Color border;
     switch (fb) {
@@ -270,64 +309,54 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
       case _Fb.reveal:
         border = C.blue;
       case _Fb.none:
-        border = C.line;
+        border = pal.card;
     }
 
-    // Wat er in het antwoordvak staat.
     String box;
-    Color boxColor = C.ink;
+    Color boxColor = pal.ink;
     if (fb == _Fb.reveal) {
       box = '${q.answer}';
       boxColor = C.blue;
     } else if (isChoice) {
       box = picked == null ? '?' : '$picked';
-      if (fb == _Fb.good) boxColor = C.good;
-      if (fb == _Fb.wrong) boxColor = C.bad;
     } else {
       box = typed.isEmpty ? '?' : typed;
-      if (fb == _Fb.good) boxColor = C.good;
-      if (fb == _Fb.wrong || fb == _Fb.late) boxColor = C.bad;
     }
+    if (fb == _Fb.good) boxColor = C.good;
+    if (fb == _Fb.wrong || fb == _Fb.late) boxColor = C.bad;
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
-      decoration: BoxDecoration(
-        color: C.card,
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: border, width: 4),
-      ),
+    return Chunky(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      border: Border.all(color: border, width: 5),
       child: Semantics(
-        liveRegion: true,
         label: '${q.factor} ${l.t('times.word')} ${q.table}',
         child: ExcludeSemantics(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '${_sum(q)} =',
-                  key: const ValueKey('question'),
-                  style: const TextStyle(fontSize: 60, fontWeight: FontWeight.w900, color: C.ink),
-                ),
-                const SizedBox(width: 14),
-                Container(
-                  constraints: const BoxConstraints(minWidth: 110),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: C.bg,
-                    borderRadius: BorderRadius.circular(18),
+          child: SizedBox(
+            width: double.infinity,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${_sum(q)} =',
+                    key: const ValueKey('question'),
+                    style: TextStyle(fontSize: 64, fontWeight: FontWeight.w700, color: pal.ink),
                   ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    box,
-                    key: const ValueKey('answer-box'),
-                    style: TextStyle(fontSize: 60, fontWeight: FontWeight.w900, color: boxColor),
+                  const SizedBox(width: 14),
+                  Container(
+                    constraints: const BoxConstraints(minWidth: 120),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                    decoration: BoxDecoration(color: pal.sky2, borderRadius: BorderRadius.circular(18)),
+                    alignment: Alignment.center,
+                    child: Text(
+                      box,
+                      key: const ValueKey('answer-box'),
+                      style: TextStyle(fontSize: 64, fontWeight: FontWeight.w700, color: boxColor),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -335,92 +364,55 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     );
   }
 
-  Widget _feedback(L l) {
-    final q = shown;
-    final args = {'sum': _sum(q), 'ans': '${q.answer}'};
-    final allowAnswer = isPractice || isChoice || showAnswer;
-    switch (fb) {
-      case _Fb.none:
-        return lookOnly
-            ? Text(
-                l.t('game.sayIt'),
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 18, color: C.muted, fontWeight: FontWeight.w600),
-              )
-            : const SizedBox.shrink();
-      case _Fb.good:
-        return _FeedbackText(
-          key: const ValueKey('fb-good'),
-          text: l.t('game.good${goodText + 1}'),
-          color: C.good,
-          icon: Icons.check_circle_rounded,
-        );
-      case _Fb.wrong:
-        return _FeedbackText(
-          key: const ValueKey('fb-wrong'),
-          text: allowAnswer ? l.t('game.wrong', args) : l.t('game.wrongPlain'),
-          color: C.bad,
-          icon: Icons.cancel_rounded,
-        );
-      case _Fb.late:
-        return _FeedbackText(
-          key: const ValueKey('fb-late'),
-          text: allowAnswer ? l.t('game.late', args) : l.t('game.latePlain'),
-          color: C.bad,
-          icon: Icons.timer_off_rounded,
-        );
-      case _Fb.reveal:
-        return const SizedBox.shrink();
-    }
-  }
-
   Widget _input(L l) {
-    if (lookOnly) return const SizedBox(height: 40);
+    if (lookOnly) return const SizedBox(height: 30);
     if (isChoice) {
-      Widget option(int v) {
-        Color bg = C.card;
-        Color fg = C.ink;
+      const order = [0, 3, 5, 7];
+      Widget option(int i) {
+        final v = options[i];
+        var c = C.keys[order[i % 4]];
         if (fb != _Fb.none && v == shown.answer) {
-          bg = C.good;
-          fg = Colors.white;
+          c = C.good;
         } else if (fb == _Fb.wrong && v == picked) {
-          bg = C.bad;
-          fg = Colors.white;
+          c = C.bad;
+        } else if (fb != _Fb.none) {
+          c = const Color(0xFF9AA3BF);
         }
-        return Padding(
-          padding: const EdgeInsets.all(6),
-          child: Material(
-            color: bg,
-            borderRadius: BorderRadius.circular(22),
-            child: InkWell(
-              key: ValueKey('option-$v'),
-              borderRadius: BorderRadius.circular(22),
-              onTap: fb == _Fb.none ? () => _pick(v) : null,
-              child: Container(
-                height: 86,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: C.line, width: 1.5),
-                ),
-                child: Text(
-                  '$v',
-                  style: TextStyle(fontSize: 36, fontWeight: FontWeight.w900, color: fg),
-                ),
+        return Chunky(
+          key: ValueKey('option-$v'),
+          onTap: () => _pick(v),
+          enabled: fb == _Fb.none || v == shown.answer || v == picked,
+          color: c,
+          edge: C.darker(c),
+          label: '$v',
+          child: SizedBox(
+            height: 88,
+            child: Center(
+              child: ExcludeSemantics(
+                child: Text('$v', style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w700, color: Colors.white)),
               ),
             ),
           ),
         );
       }
 
-      final o = options;
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i + 1 < o.length; i += 2)
-            Row(children: [Expanded(child: option(o[i])), Expanded(child: option(o[i + 1]))]),
-          const SizedBox(height: 20),
-        ],
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(
+          children: [
+            for (var i = 0; i + 1 < options.length; i += 2)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: Row(
+                  children: [
+                    Expanded(child: option(i)),
+                    const SizedBox(width: 14),
+                    Expanded(child: option(i + 1)),
+                  ],
+                ),
+              ),
+          ],
+        ),
       );
     }
     final waitingForNext = fb == _Fb.wrong && isPractice;
@@ -431,33 +423,29 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
       okLabel: waitingForNext ? l.t('game.next') : l.t('key.ok'),
       deleteLabel: l.t('key.delete'),
       digitsEnabled: fb == _Fb.none,
-      okColor: waitingForNext ? C.good : C.blue,
     );
   }
 }
 
-class _FeedbackText extends StatelessWidget {
-  const _FeedbackText({super.key, required this.text, required this.color, required this.icon});
+class _Bar extends StatelessWidget {
+  const _Bar({required this.value, required this.color});
 
-  final String text;
+  final double value;
   final Color color;
-  final IconData icon;
 
   @override
-  Widget build(BuildContext context) => Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, color: color, size: 30),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              text,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: color),
+  Widget build(BuildContext context) => ClipRRect(
+        borderRadius: BorderRadius.circular(9),
+        child: Container(
+          height: 14,
+          color: Colors.white.withValues(alpha: 0.5),
+          alignment: Alignment.centerLeft,
+          child: FractionallySizedBox(
+            widthFactor: value.clamp(0.0, 1.0).toDouble(),
+            child: Container(
+              decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(9)),
             ),
           ),
-        ],
+        ),
       );
 }

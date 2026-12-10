@@ -11,20 +11,25 @@ Geen server, geen account, geen reclame, geen gegevensverzameling.
   en optie *zelf intikken* (uit = kijken en hardop zeggen, de app gaat vanzelf door).
 
 Sterren per tafel op basis van de laatste 20 antwoorden. Rondes van 10, 20 of 30 sommen.
+Sticker per tafel bij 3 sterren (stickerboek). Kinderprofielen met eigen dierenhoofdje, kleur,
+tafels, sterren, stickers en instellingen. Mascotte: de Flitsuil (met flitsbril).
 
 ## Gratis en betaald
-- Gratis: tafels 1, 2, 5 en 10.
-- Eenmalige aankoop (niet-verbruiksartikel) `nl.tafelflitser.app.alletafels`: tafels 3, 4, 6, 7, 8, 9.
+- Gratis: tafels 1, 2, 5 en 10 en één kind.
+- Eenmalige aankoop (niet-verbruiksartikel) `nl.tafelflitser.app.alletafels`: tafels 3, 4, 6, 7, 8, 9 en tot 30 kinderen.
 - Voor de aankoop een ouder-controle (getal in woorden intikken), zoals Apple eist voor kinder-apps.
 - "Aankoop herstellen" in Instellingen en op het aankoopscherm.
 
 ## Code
 - `lib/logic.dart` spelregels (puur Dart, goed getest)
-- `lib/state.dart` instellingen en sterren op het toestel
+- `lib/state.dart` kinderen, instellingen, sterren en stickers op het toestel
+- `lib/art.dart` tekeningen (Flitsuil, dierenhoofdjes, stickers) als SVG
 - `lib/store.dart` App Store-aankoop (in_app_purchase)
 - `lib/l10n.dart` vertalingen
 - `lib/screens/` schermen, `lib/widgets.dart`, `lib/theme.dart`
 - `test/` tests (draaien in Codemagic bij elke build)
+- Lettertype Fredoka (SIL Open Font License) wordt tijdens de build opgehaald (codemagic.yaml).
+- Builds starten alleen handmatig in Codemagic.
 
 ## Eenmalig instellen
 1. **Apple Developer** > Identifiers > + > App ID `nl.tafelflitser.app` (In-App Purchase staat standaard aan).

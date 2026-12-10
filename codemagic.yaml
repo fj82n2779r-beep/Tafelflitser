@@ -22,6 +22,19 @@ workflows:
           fi
           rm -rf ios/Runner/Assets.xcassets/AppIcon.appiconset
           cp -R assets/ios/AppIcon.appiconset ios/Runner/Assets.xcassets/AppIcon.appiconset
+      - name: Lettertype Fredoka ophalen
+        script: |
+          mkdir -p assets/fonts
+          OK=1
+          for W in 500 600 700; do
+            F=assets/fonts/Fredoka-$W.ttf
+            curl -fsSL -o "$F" "https://cdn.jsdelivr.net/fontsource/fonts/fredoka@latest/latin-$W-normal.ttf" || OK=0
+            if [ ! -s "$F" ] || [ "$(wc -c < "$F")" -lt 10000 ]; then OK=0; fi
+          done
+          if [ "$OK" != "1" ]; then
+            echo "Fredoka niet gevonden: app gebruikt het systeemlettertype"
+            sed -i '' '/# FONTS-START/,/# FONTS-END/d' pubspec.yaml
+          fi
       - name: Pakketten ophalen
         script: flutter pub get
       - name: Code controleren
@@ -31,7 +44,7 @@ workflows:
       - name: Bouwen zonder ondertekening
         script: flutter build ios --release --no-codesign
 
-  # 2) TestFlight: start vanzelf bij elke push naar main (en kan ook handmatig).
+  # 2) TestFlight: alleen handmatig starten in Codemagic (builds op instructie).
   ios-testflight:
     name: iOS naar TestFlight
     max_build_duration: 60
@@ -48,11 +61,6 @@ workflows:
       vars:
         BUNDLE_ID: nl.tafelflitser.app
         APP_STORE_APPLE_ID: "VUL_IN"
-    triggering:
-      events:
-        - push
-      branch_patterns:
-        - pattern: main
     scripts:
       - name: iOS-projectbestanden aanmaken (eenmalig per build)
         script: |
@@ -80,6 +88,19 @@ workflows:
         script: |
           rm -rf ios/Runner/Assets.xcassets/AppIcon.appiconset
           cp -R assets/ios/AppIcon.appiconset ios/Runner/Assets.xcassets/AppIcon.appiconset
+      - name: Lettertype Fredoka ophalen
+        script: |
+          mkdir -p assets/fonts
+          OK=1
+          for W in 500 600 700; do
+            F=assets/fonts/Fredoka-$W.ttf
+            curl -fsSL -o "$F" "https://cdn.jsdelivr.net/fontsource/fonts/fredoka@latest/latin-$W-normal.ttf" || OK=0
+            if [ ! -s "$F" ] || [ "$(wc -c < "$F")" -lt 10000 ]; then OK=0; fi
+          done
+          if [ "$OK" != "1" ]; then
+            echo "Fredoka niet gevonden: app gebruikt het systeemlettertype"
+            sed -i '' '/# FONTS-START/,/# FONTS-END/d' pubspec.yaml
+          fi
       - name: Pakketten ophalen
         script: flutter pub get
       - name: Code controleren

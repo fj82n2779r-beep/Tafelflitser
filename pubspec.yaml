@@ -4,7 +4,7 @@ publish_to: 'none'
 version: 1.0.0+1
 
 environment:
-  sdk: '>=3.4.0 <4.0.0'
+  sdk: '>=3.6.0 <4.0.0'
 
 dependencies:
   flutter:
@@ -14,6 +14,7 @@ dependencies:
   intl: any
   shared_preferences: ^2.3.0
   in_app_purchase: ^3.2.0
+  flutter_svg: ^2.0.10
 
 dev_dependencies:
   flutter_test:
@@ -22,3 +23,17 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  # Lettertype Fredoka (SIL Open Font License) wordt tijdens de build opgehaald
+  # (zie codemagic.yaml). Lukt dat niet, dan haalt het script dit blok weg en
+  # gebruikt de app het systeemlettertype.
+  # FONTS-START
+  fonts:
+    - family: Fredoka
+      fonts:
+        - asset: assets/fonts/Fredoka-500.ttf
+          weight: 500
+        - asset: assets/fonts/Fredoka-600.ttf
+          weight: 600
+        - asset: assets/fonts/Fredoka-700.ttf
+          weight: 700
+  # FONTS-END

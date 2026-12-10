@@ -14,3 +14,6 @@ build/
 *.p8
 *.p12
 *.mobileprovision
+
+# Lettertype wordt tijdens de build opgehaald
+assets/fonts/
