@@ -2,7 +2,7 @@
 # Vooraf (zie README.md):
 #   1. App Store Connect API-sleutel: dezelfde integratie als PlateMetry ("PlateMetry ASC") werkt ook hier.
 #   2. Code signing identities: App Store-profiel voor nl.tafelflitser.app.
-#   3. Hieronder APP_STORE_APPLE_ID invullen (App Store Connect > App-informatie > Apple ID).
+#   3. APP_STORE_APPLE_ID = 6845579987 (App Store Connect > App-informatie > Apple ID).
 
 workflows:
   # 1) Controle (handmatig): controleert de code en bouwt iOS zonder ondertekening.
@@ -60,7 +60,7 @@ workflows:
         bundle_identifier: nl.tafelflitser.app
       vars:
         BUNDLE_ID: nl.tafelflitser.app
-        APP_STORE_APPLE_ID: "VUL_IN"
+        APP_STORE_APPLE_ID: "6845579987"
     scripts:
       - name: iOS-projectbestanden aanmaken (eenmalig per build)
         script: |
