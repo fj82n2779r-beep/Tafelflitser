@@ -68,6 +68,9 @@ workflows:
             flutter create --platforms=ios --org nl.tafelflitser --project-name tafelflitser .
           fi
           sed -i '' "s/PRODUCT_BUNDLE_IDENTIFIER = nl.tafelflitser.tafelflitser;/PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE_ID;/" ios/Runner.xcodeproj/project.pbxproj
+          # Eerste versie alleen voor iPhone (iPad volgt later, zie todo-lijst)
+          sed -i '' 's/TARGETED_DEVICE_FAMILY = "1,2";/TARGETED_DEVICE_FAMILY = 1;/g' ios/Runner.xcodeproj/project.pbxproj
+          grep -q 'TARGETED_DEVICE_FAMILY = 1;' ios/Runner.xcodeproj/project.pbxproj || { echo "iPhone-only instelling niet gevonden"; exit 1; }
           PLIST=ios/Runner/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Tafelflitser" $PLIST
           /usr/libexec/PlistBuddy -c "Delete :ITSAppUsesNonExemptEncryption" $PLIST || true
@@ -80,7 +83,7 @@ workflows:
             /usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations:$I string $L" $PLIST
             I=$((I + 1))
           done
-          # iPhone alleen staand; iPad mag alle kanten op (eis van Apple voor iPad)
+          # iPhone alleen staand
           /usr/libexec/PlistBuddy -c "Delete :UISupportedInterfaceOrientations" $PLIST || true
           /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations array" $PLIST
           /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations:0 string UIInterfaceOrientationPortrait" $PLIST
