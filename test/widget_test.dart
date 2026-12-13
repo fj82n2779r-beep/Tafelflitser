@@ -304,9 +304,13 @@ void main() {
       expect(mini.landscape, isFalse);
       expect(mini.zoom, greaterThan(1.2));
 
+      // iPad 11" liggend: heel licht vergroot (1194 / 1180).
       final landscape = Fit.forSize(const Size(1194, 834));
       expect(landscape.landscape, isTrue);
-      expect(landscape.zoom, 1);
+      expect(landscape.zoom, closeTo(1194 / 1180, 0.001));
+
+      // iPad mini liggend: geen vergroting.
+      expect(Fit.forSize(const Size(1133, 744)).zoom, 1);
 
       final big = Fit.forSize(const Size(1366, 1024));
       expect(big.landscape, isTrue);
