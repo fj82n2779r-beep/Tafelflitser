@@ -21,120 +21,138 @@ class KidsScreen extends StatelessWidget {
     final full = app.kids.length >= maxKids;
     const levels = [Color(0x00000000), Color(0x66FFC23D), Color(0xAAFFC23D), Color(0xFFFFC23D)];
 
+    final tiles = <Widget>[
+      for (final k in app.kids)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Builder(builder: (context) {
+            final ok = app.kidOk(k);
+            final name = k.name ?? l.t('kids.default');
+            final cur = identical(k, app.kid);
+            return Chunky(
+              key: ValueKey('kid-${k.id}'),
+              onTap: () {
+                if (app.selectKid(k.id)) {
+                  Navigator.of(context).maybePop();
+                } else {
+                  pushScreen(context, const UnlockScreen());
+                }
+              },
+              border: Border.all(color: cur ? C.blue : Colors.transparent, width: 3),
+              padding: const EdgeInsets.all(8),
+              label: name,
+              selected: cur,
+              child: Row(
+                children: [
+                  AnimalHead(animal: k.animal, color: k.color, size: 60),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 6),
+                        ExcludeSemantics(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 220),
+                            child: Row(
+                              children: [
+                                for (final t in allTables) ...[
+                                  if (t > 1) const SizedBox(width: 3),
+                                  Expanded(
+                                    child: Container(
+                                      height: 10,
+                                      decoration: BoxDecoration(
+                                        color: app.starsFor(t, k) == 0 ? pal.line : levels[app.starsFor(t, k)],
+                                        borderRadius: BorderRadius.circular(3),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          k.last == null ? l.t('kids.never') : l.t('kids.last', {'d': shortDate(k.last!, app.lang)}),
+                          style: TextStyle(fontSize: 14, color: pal.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (ok)
+                    IconChunk(
+                      key: ValueKey('edit-${k.id}'),
+                      icon: Icons.edit_rounded,
+                      label: '${l.t('kids.edit')}: $name',
+                      onTap: () => pushScreen(context, KidEditScreen(kidId: k.id)),
+                    )
+                  else
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Icon(Icons.lock_rounded, color: pal.muted),
+                    ),
+                ],
+              ),
+            );
+          }),
+        ),
+      Chunky(
+        key: const ValueKey('add-kid'),
+        onTap: () {
+          if (!app.unlocked) {
+            pushScreen(context, const UnlockScreen());
+          } else if (!full) {
+            pushScreen(context, const KidEditScreen());
+          }
+        },
+        enabled: !full,
+        color: Colors.transparent,
+        edge: Colors.transparent,
+        border: Border.all(color: pal.card, width: 3),
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Icon(app.unlocked ? Icons.add_rounded : Icons.lock_rounded, color: pal.ink),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(l.t('kids.add'), style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+                  if (!app.unlocked)
+                    Text(l.t('kids.addLocked'), style: TextStyle(color: pal.muted))
+                  else if (full)
+                    Text(l.t('kids.max'), style: TextStyle(color: pal.muted)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ];
+
+    // iPad liggend: kinderen in twee kolommen.
+    final wide = Fit.of(context).landscape;
     return SkyScaffold(
+      split: true,
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
         children: [
           TopBar(title: l.t('kids.who'), backLabel: l.t('result.home')),
-          for (final k in app.kids)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Builder(builder: (context) {
-                final ok = app.kidOk(k);
-                final name = k.name ?? l.t('kids.default');
-                final cur = identical(k, app.kid);
-                return Chunky(
-                  key: ValueKey('kid-${k.id}'),
-                  onTap: () {
-                    if (app.selectKid(k.id)) {
-                      Navigator.of(context).maybePop();
-                    } else {
-                      pushScreen(context, const UnlockScreen());
-                    }
-                  },
-                  border: Border.all(color: cur ? C.blue : Colors.transparent, width: 3),
-                  padding: const EdgeInsets.all(8),
-                  label: name,
-                  selected: cur,
-                  child: Row(
-                    children: [
-                      AnimalHead(animal: k.animal, color: k.color, size: 60),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-                            const SizedBox(height: 6),
-                            ExcludeSemantics(
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 220),
-                                child: Row(
-                                  children: [
-                                    for (final t in allTables) ...[
-                                      if (t > 1) const SizedBox(width: 3),
-                                      Expanded(
-                                        child: Container(
-                                          height: 10,
-                                          decoration: BoxDecoration(
-                                            color: app.starsFor(t, k) == 0 ? pal.line : levels[app.starsFor(t, k)],
-                                            borderRadius: BorderRadius.circular(3),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              k.last == null ? l.t('kids.never') : l.t('kids.last', {'d': shortDate(k.last!, app.lang)}),
-                              style: TextStyle(fontSize: 14, color: pal.muted),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (ok)
-                        IconChunk(
-                          key: ValueKey('edit-${k.id}'),
-                          icon: Icons.edit_rounded,
-                          label: '${l.t('kids.edit')}: $name',
-                          onTap: () => pushScreen(context, KidEditScreen(kidId: k.id)),
-                        )
-                      else
-                        Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Icon(Icons.lock_rounded, color: pal.muted),
-                        ),
-                    ],
-                  ),
-                );
-              }),
-            ),
-          Chunky(
-            key: const ValueKey('add-kid'),
-            onTap: () {
-              if (!app.unlocked) {
-                pushScreen(context, const UnlockScreen());
-              } else if (!full) {
-                pushScreen(context, const KidEditScreen());
-              }
-            },
-            enabled: !full,
-            color: Colors.transparent,
-            edge: Colors.transparent,
-            border: Border.all(color: pal.card, width: 3),
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Icon(app.unlocked ? Icons.add_rounded : Icons.lock_rounded, color: pal.ink),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(l.t('kids.add'), style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
-                      if (!app.unlocked)
-                        Text(l.t('kids.addLocked'), style: TextStyle(color: pal.muted))
-                      else if (full)
-                        Text(l.t('kids.max'), style: TextStyle(color: pal.muted)),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
+          if (!wide)
+            ...tiles
+          else
+            for (var i = 0; i < tiles.length; i += 2)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: tiles[i]),
+                  const SizedBox(width: 14),
+                  Expanded(child: i + 1 < tiles.length ? tiles[i + 1] : const SizedBox.shrink()),
+                ],
+              ),
         ],
       ),
     );

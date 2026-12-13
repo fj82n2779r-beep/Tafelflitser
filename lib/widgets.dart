@@ -82,12 +82,138 @@ class Narrow extends StatelessWidget {
       );
 }
 
+/// Indeling per venstergrootte (zelfde regels als de webapp):
+/// - iPhone en smalle vensters (bijv. Split View): gewone indeling;
+/// - iPad staand: zelfde indeling, alles groter ([zoom] > 1);
+/// - iPad liggend ([landscape]): twee kolommen op schermen die dat kunnen.
+@immutable
+class Fit {
+  const Fit({required this.zoom, required this.landscape});
+
+  final double zoom;
+  final bool landscape;
+
+  static const normal = Fit(zoom: 1, landscape: false);
+
+  static Fit forSize(Size s) {
+    final w = s.width, h = s.height;
+    if (w <= 0 || h <= 0) return normal;
+    final wide = w >= 900 && w / h >= 1.2;
+    double c(double v, double lo, double hi) => v.clamp(lo, hi).toDouble();
+    final z = wide
+        ? c(math.min(w / 1180, h / 820), 1, 1.3)
+        : w >= 700
+            ? c(math.min(w / 600, h / 900), 1, 1.6)
+            : 1.0;
+    return Fit(zoom: z, landscape: wide);
+  }
+
+  /// Werkt zowel buiten als binnen de vergroting: verhoudingen blijven gelijk.
+  static Fit of(BuildContext context) => forSize(MediaQuery.sizeOf(context));
+}
+
+/// Vergroot de hele inhoud gelijkmatig (zoals CSS zoom), inclusief aantikken.
+class _Zoom extends StatelessWidget {
+  const _Zoom({required this.zoom, required this.child});
+
+  final double zoom;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (zoom == 1) return child;
+    return LayoutBuilder(builder: (context, c) {
+      if (!c.hasBoundedWidth || !c.hasBoundedHeight) return child;
+      final mq = MediaQuery.of(context);
+      final w = c.maxWidth / zoom, h = c.maxHeight / zoom;
+      return SizedBox(
+        width: c.maxWidth,
+        height: c.maxHeight,
+        child: FittedBox(
+          fit: BoxFit.fill,
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: w,
+            height: h,
+            child: MediaQuery(
+              data: mq.copyWith(
+                size: Size(w, h),
+                padding: EdgeInsets.zero,
+                viewPadding: EdgeInsets.zero,
+                viewInsets: mq.viewInsets / zoom,
+              ),
+              child: child,
+            ),
+          ),
+        ),
+      );
+    });
+  }
+}
+
+/// Inhoud van een scherm: onder elkaar (iPhone, iPad staand) of, op iPad
+/// liggend, [left] en [right] naast elkaar onder [top].
+class TwoCols extends StatelessWidget {
+  const TwoCols({
+    super.key,
+    this.top = const [],
+    required this.left,
+    required this.right,
+    this.padding = const EdgeInsets.fromLTRB(16, 12, 16, 28),
+    this.rightTop = 0,
+    this.centered = false,
+  });
+
+  final List<Widget> top;
+  final List<Widget> left;
+  final List<Widget> right;
+  final EdgeInsets padding;
+  final double rightTop;
+  final bool centered;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Fit.of(context).landscape) {
+      return ListView(padding: padding, children: [...top, ...left, ...right]);
+    }
+    final cols = Row(
+      crossAxisAlignment: centered ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+      children: [
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: left)),
+        const SizedBox(width: 44),
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.only(top: rightTop),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: right),
+          ),
+        ),
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, c) => SingleChildScrollView(
+        padding: padding,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: math.max(0.0, c.maxHeight - padding.vertical)),
+          child: Column(
+            mainAxisAlignment: centered ? MainAxisAlignment.center : MainAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [...top, cols],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Scherm met hemelsblauwe achtergrond en wolkjes bovenaan.
+/// [split]: dit scherm heeft een indeling in twee kolommen voor iPad liggend
+/// (dan mag de inhoud breed worden); anders blijft het een smalle kolom.
 class SkyScaffold extends StatelessWidget {
-  const SkyScaffold({super.key, required this.body, this.maxWidth = 560});
+  const SkyScaffold({super.key, required this.body, this.maxWidth = 560, this.split = false});
 
   final Widget body;
   final double maxWidth;
+  final bool split;
 
   @override
   Widget build(BuildContext context) {
@@ -103,7 +229,13 @@ class SkyScaffold extends StatelessWidget {
             height: 230,
             child: IgnorePointer(child: CustomPaint(painter: _Clouds(pal.sky2))),
           ),
-          SafeArea(child: Narrow(maxWidth: maxWidth, child: body)),
+          SafeArea(
+            child: Builder(builder: (context) {
+              final fit = Fit.of(context);
+              final width = fit.landscape ? (split ? 1180.0 : 620.0) : maxWidth;
+              return _Zoom(zoom: fit.zoom, child: Narrow(maxWidth: width, child: body));
+            }),
+          ),
         ],
       ),
     );
@@ -392,6 +524,7 @@ class NumPad extends StatelessWidget {
     required this.okLabel,
     required this.deleteLabel,
     this.digitsEnabled = true,
+    this.big = false,
   });
 
   final ValueChanged<int> onDigit;
@@ -401,11 +534,16 @@ class NumPad extends StatelessWidget {
   final String deleteLabel;
   final bool digitsEnabled;
 
+  /// Grote toetsen (iPad liggend: de toetsen hebben een eigen helft).
+  final bool big;
+
   @override
   Widget build(BuildContext context) {
     final pal = Pal.of(context);
-    final h = (MediaQuery.sizeOf(context).height * 0.074).clamp(50.0, 72.0).toDouble();
-    const g = 10.0;
+    final screenH = MediaQuery.sizeOf(context).height;
+    final h = big ? (screenH * 0.15).clamp(64.0, 118.0).toDouble() : (screenH * 0.074).clamp(50.0, 72.0).toDouble();
+    final g = big ? 14.0 : 10.0;
+    final digitSize = big ? 40.0 : 30.0;
 
     Widget digit(int d) => Chunky(
           key: ValueKey('key-$d'),
@@ -413,24 +551,24 @@ class NumPad extends StatelessWidget {
           enabled: digitsEnabled,
           color: C.key(d),
           edge: C.darker(C.key(d)),
-          radius: 20,
+          radius: big ? 24 : 20,
           label: '$d',
           child: SizedBox(
             height: h,
             child: Center(
               child: ExcludeSemantics(
-                child: Text('$d', style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w700, color: Colors.white)),
+                child: Text('$d', style: TextStyle(fontSize: digitSize, fontWeight: FontWeight.w700, color: Colors.white)),
               ),
             ),
           ),
         );
 
     Widget row(List<int> ds) => Padding(
-          padding: const EdgeInsets.only(bottom: g),
+          padding: EdgeInsets.only(bottom: g),
           child: Row(
             children: [
               for (var i = 0; i < ds.length; i++) ...[
-                if (i > 0) const SizedBox(width: g),
+                if (i > 0) SizedBox(width: g),
                 Expanded(child: digit(ds[i])),
               ],
             ],
@@ -452,7 +590,7 @@ class NumPad extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(width: g),
+        SizedBox(width: g),
         Expanded(
           child: Column(
             children: [
@@ -467,7 +605,7 @@ class NumPad extends StatelessWidget {
                   child: Center(child: Icon(Icons.backspace_outlined, size: 30, color: pal.ink)),
                 ),
               ),
-              const SizedBox(height: g),
+              SizedBox(height: g),
               Chunky(
                 key: const ValueKey('key-ok'),
                 onTap: onOk,

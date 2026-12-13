@@ -13,6 +13,7 @@ import 'package:tafelflitser/main.dart';
 import 'package:tafelflitser/screens/game_screen.dart';
 import 'package:tafelflitser/state.dart';
 import 'package:tafelflitser/theme.dart';
+import 'package:tafelflitser/widgets.dart';
 
 /// Begintoestand: Nederlands, één kind (tenzij anders opgegeven).
 Future<AppState> _state({Map<String, Object?> kid = const {}, bool unlocked = false, List<Object?>? kids}) async {
@@ -31,6 +32,40 @@ void _phone(WidgetTester tester) {
   tester.view.physicalSize = const Size(1170, 2532);
   tester.view.devicePixelRatio = 3.0;
   addTearDown(tester.view.reset);
+}
+
+/// Andere schermgrootte in punten (bijv. iPad staand 834 × 1194).
+void _screen(WidgetTester tester, double w, double h) {
+  tester.view.physicalSize = Size(w * 2, h * 2);
+  tester.view.devicePixelRatio = 2.0;
+  addTearDown(tester.view.reset);
+}
+
+/// Speelt een hele ronde meerkeuze (10 sommen, alles goed) en eindigt op de uitslag.
+Future<void> _playChoiceRound(WidgetTester tester, AppState s) async {
+  await tester.pumpWidget(AppScope(
+    state: s,
+    child: MaterialApp(
+      theme: buildTheme(Brightness.light),
+      home: Builder(
+        builder: (c) => TextButton(
+          onPressed: () => Navigator.of(c).push(MaterialPageRoute<void>(
+            builder: (_) => GameScreen(mode: GameMode.choice, rng: Random(2)),
+          )),
+          child: const Text('start'),
+        ),
+      ),
+    ),
+  ));
+  await tester.tap(find.text('start'));
+  await tester.pumpAndSettle();
+  for (var i = 0; i < 10; i++) {
+    final ans = _answerOnScreen(tester);
+    await tester.tap(find.byKey(ValueKey('option-$ans')));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+  }
 }
 
 Future<void> _pumpApp(WidgetTester tester, AppState state) async {
@@ -252,6 +287,136 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('add-kid')));
       await tester.pumpAndSettle();
       expect(find.text('Vraag het aan een volwassene'), findsOneWidget);
+    });
+  });
+
+  group('iPad', () {
+    test('indeling per venstergrootte', () {
+      final phone = Fit.forSize(const Size(390, 844));
+      expect(phone.zoom, 1);
+      expect(phone.landscape, isFalse);
+
+      final portrait = Fit.forSize(const Size(834, 1194));
+      expect(portrait.landscape, isFalse);
+      expect(portrait.zoom, closeTo(1194 / 900, 0.001));
+
+      final mini = Fit.forSize(const Size(744, 1133));
+      expect(mini.landscape, isFalse);
+      expect(mini.zoom, greaterThan(1.2));
+
+      final landscape = Fit.forSize(const Size(1194, 834));
+      expect(landscape.landscape, isTrue);
+      expect(landscape.zoom, 1);
+
+      final big = Fit.forSize(const Size(1366, 1024));
+      expect(big.landscape, isTrue);
+      expect(big.zoom, closeTo(1366 / 1180, 0.001));
+
+      // Twee apps naast elkaar: smal venster krijgt de iPhone-indeling.
+      final split = Fit.forSize(const Size(597, 834));
+      expect(split.zoom, 1);
+      expect(split.landscape, isFalse);
+      expect(Fit.forSize(const Size(800, 834)).landscape, isFalse);
+      expect(Fit.forSize(Size.zero).zoom, 1);
+    });
+
+    testWidgets('liggend: tafels links, spelvormen rechts, alles zichtbaar', (tester) async {
+      _screen(tester, 1194, 834);
+      await _pumpApp(tester, await _state());
+      final tile = tester.getCenter(find.byKey(const ValueKey('table-1')));
+      final mode = tester.getCenter(find.byKey(const ValueKey('mode-practice')));
+      expect(mode.dx, greaterThan(tile.dx + 300));
+      for (final k in ['table-10', 'mode-flash', 'open-book']) {
+        final r = tester.getRect(find.byKey(ValueKey(k)));
+        expect(r.bottom, lessThan(834), reason: k);
+      }
+      await tester.tap(find.byKey(const ValueKey('mode-choice')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('question')), findsOneWidget);
+    });
+
+    testWidgets('liggend: som links, grote toetsen rechts, oefenen werkt', (tester) async {
+      _screen(tester, 1194, 834);
+      final s = await _state();
+      await _pumpGame(tester, s, GameMode.practice, 1);
+      final q = tester.getRect(find.byKey(const ValueKey('question')));
+      final five = tester.getRect(find.byKey(const ValueKey('key-5')));
+      expect(five.left, greaterThan(q.right));
+      expect(five.height, greaterThan(72));
+      expect(tester.getRect(find.byKey(const ValueKey('key-0'))).bottom, lessThan(834));
+      await _type(tester, _answerOnScreen(tester));
+      expect(find.text('Top!'), findsOneWidget);
+    });
+
+    testWidgets('liggend: meerkeuze tot uitslag, knoppen naast de score', (tester) async {
+      _screen(tester, 1194, 834);
+      final s = await _state(kid: {'name': 'Noor'});
+      await _playChoiceRound(tester, s);
+      expect(find.text('Klaar, Noor!'), findsOneWidget);
+      final title = tester.getRect(find.byKey(const ValueKey('result-title')));
+      final again = tester.getRect(find.byKey(const ValueKey('again')));
+      expect(again.left, greaterThan(title.right));
+      expect(tester.getRect(find.byKey(const ValueKey('home'))).bottom, lessThan(834));
+    });
+
+    testWidgets('liggend: kinderen in twee kolommen', (tester) async {
+      _screen(tester, 1194, 834);
+      final s = await _state(unlocked: true, kids: [
+        {'id': 'a', 'name': 'Noor'},
+        {'id': 'b', 'name': 'Sam'},
+      ]);
+      await _pumpApp(tester, s);
+      final a = tester.getRect(find.byKey(const ValueKey('kid-a')));
+      final b = tester.getRect(find.byKey(const ValueKey('kid-b')));
+      expect(b.left, greaterThan(a.right));
+      expect((b.top - a.top).abs(), lessThan(2));
+      await tester.tap(find.byKey(const ValueKey('kid-b')));
+      await tester.pumpAndSettle();
+      expect(s.kid.name, 'Sam');
+    });
+
+    testWidgets('staand: zelfde indeling, alles groter', (tester) async {
+      _screen(tester, 834, 1194);
+      final s = await _state();
+      await _pumpGame(tester, s, GameMode.practice, 1);
+      final q = tester.getRect(find.byKey(const ValueKey('question')));
+      final five = tester.getRect(find.byKey(const ValueKey('key-5')));
+      expect(five.top, greaterThan(q.bottom));
+      expect(five.height, greaterThan(72));
+      expect(tester.getRect(find.byKey(const ValueKey('key-0'))).bottom, lessThan(1194));
+      await _type(tester, _answerOnScreen(tester));
+      expect(find.text('Top!'), findsOneWidget);
+    });
+
+    testWidgets('twee apps naast elkaar: gewone iPhone-indeling', (tester) async {
+      _screen(tester, 597, 834);
+      final s = await _state();
+      await _pumpGame(tester, s, GameMode.practice, 1);
+      final q = tester.getRect(find.byKey(const ValueKey('question')));
+      final five = tester.getRect(find.byKey(const ValueKey('key-5')));
+      expect(five.top, greaterThan(q.bottom));
+      expect(five.height, lessThanOrEqualTo(72));
+    });
+
+    testWidgets('schermen zonder overloop op iPad mini liggend', (tester) async {
+      _screen(tester, 1133, 744);
+      final s = await _state(unlocked: true);
+      await _pumpApp(tester, s);
+      await tester.tap(find.byKey(const ValueKey('open-settings')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('open-book')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('mode-practice')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('key-ok')), findsOneWidget);
+      expect(tester.getRect(find.byKey(const ValueKey('key-0'))).bottom, lessThan(744));
     });
   });
 }

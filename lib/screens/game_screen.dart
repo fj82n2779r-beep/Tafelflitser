@@ -229,8 +229,82 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
         sayColor = C.good;
     }
 
+    final wide = Fit.of(context).landscape;
+    final owlRow = SizedBox(
+      height: wide ? 124 : 88,
+      child: Row(
+        children: [
+          Motion(
+            key: ValueKey('owl-$bounce'),
+            kind: bounce == 0 ? MotionKind.none : MotionKind.hop,
+            child: Owl(mood: mood, size: wide ? 112 : 72),
+          ),
+          const SizedBox(width: 6),
+          if (say.isNotEmpty)
+            Flexible(
+              child: Semantics(
+                liveRegion: true,
+                child: Bubble(key: const ValueKey('owl-says'), text: say, color: sayColor, fontSize: wide ? 24 : 20),
+              ),
+            ),
+        ],
+      ),
+    );
+    final card = Motion(
+      key: ValueKey('card-$shake'),
+      kind: shake == 0 ? MotionKind.none : MotionKind.shake,
+      child: _questionCard(l, pal, big: wide),
+    );
+
+    // iPad liggend: uil en som links, toetsen of antwoorden groot rechts.
+    final List<Widget> body = wide
+        ? [
+            Expanded(
+              child: lookOnly
+                  ? Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 640),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [owlRow, const SizedBox(height: 18), card],
+                        ),
+                      ),
+                    )
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [owlRow, const SizedBox(height: 18), card],
+                          ),
+                        ),
+                        const SizedBox(width: 44),
+                        Expanded(
+                          // Column geeft de toetsen hun eigen hoogte en zet ze in het midden.
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [_input(l, big: true)],
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          ]
+        : [
+            const SizedBox(height: 6),
+            owlRow,
+            Expanded(child: Center(child: card)),
+            const SizedBox(height: 14),
+            _input(l),
+          ];
+
     return SkyScaffold(
       maxWidth: 520,
+      split: true,
       body: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
         child: Column(
@@ -263,41 +337,14 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                 AnimalHead(animal: k.animal, color: k.color, size: 48),
               ],
             ),
-            const SizedBox(height: 6),
-            SizedBox(
-              height: 88,
-              child: Row(
-                children: [
-                  Motion(key: ValueKey('owl-$bounce'), kind: bounce == 0 ? MotionKind.none : MotionKind.hop, child: Owl(mood: mood, size: 72)),
-                  const SizedBox(width: 6),
-                  if (say.isNotEmpty)
-                    Flexible(
-                      child: Semantics(
-                        liveRegion: true,
-                        child: Bubble(key: const ValueKey('owl-says'), text: say, color: sayColor, fontSize: 20),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: Center(
-                child: Motion(
-                  key: ValueKey('card-$shake'),
-                  kind: shake == 0 ? MotionKind.none : MotionKind.shake,
-                  child: _questionCard(l, pal),
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            _input(l),
+            ...body,
           ],
         ),
       ),
     );
   }
 
-  Widget _questionCard(L l, Pal pal) {
+  Widget _questionCard(L l, Pal pal, {bool big = false}) {
     final q = shown;
     final Color border;
     switch (fb) {
@@ -326,7 +373,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     if (fb == _Fb.wrong || fb == _Fb.late) boxColor = C.bad;
 
     return Chunky(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      padding: EdgeInsets.symmetric(horizontal: big ? 20 : 16, vertical: big ? 44 : 24),
       border: Border.all(color: border, width: 5),
       child: Semantics(
         label: '${q.factor} ${l.t('times.word')} ${q.table}',
@@ -341,7 +388,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                   Text(
                     '${_sum(q)} =',
                     key: const ValueKey('question'),
-                    style: TextStyle(fontSize: 64, fontWeight: FontWeight.w700, color: pal.ink),
+                    style: TextStyle(fontSize: big ? 80 : 64, fontWeight: FontWeight.w700, color: pal.ink),
                   ),
                   const SizedBox(width: 14),
                   Container(
@@ -352,7 +399,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                     child: Text(
                       box,
                       key: const ValueKey('answer-box'),
-                      style: TextStyle(fontSize: 64, fontWeight: FontWeight.w700, color: boxColor),
+                      style: TextStyle(fontSize: big ? 80 : 64, fontWeight: FontWeight.w700, color: boxColor),
                     ),
                   ),
                 ],
@@ -364,8 +411,10 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     );
   }
 
-  Widget _input(L l) {
+  Widget _input(L l, {bool big = false}) {
     if (lookOnly) return const SizedBox(height: 30);
+    final screenH = MediaQuery.sizeOf(context).height;
+    final optionH = big ? (screenH * 0.24).clamp(96.0, 170.0).toDouble() : 88.0;
     if (isChoice) {
       const order = [0, 3, 5, 7];
       Widget option(int i) {
@@ -386,10 +435,10 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
           edge: C.darker(c),
           label: '$v',
           child: SizedBox(
-            height: 88,
+            height: optionH,
             child: Center(
               child: ExcludeSemantics(
-                child: Text('$v', style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w700, color: Colors.white)),
+                child: Text('$v', style: TextStyle(fontSize: big ? 56 : 40, fontWeight: FontWeight.w700, color: Colors.white)),
               ),
             ),
           ),
@@ -402,11 +451,11 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
           children: [
             for (var i = 0; i + 1 < options.length; i += 2)
               Padding(
-                padding: const EdgeInsets.only(bottom: 14),
+                padding: EdgeInsets.only(bottom: big ? 18 : 14),
                 child: Row(
                   children: [
                     Expanded(child: option(i)),
-                    const SizedBox(width: 14),
+                    SizedBox(width: big ? 18 : 14),
                     Expanded(child: option(i + 1)),
                   ],
                 ),
@@ -423,6 +472,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
       okLabel: waitingForNext ? l.t('game.next') : l.t('key.ok'),
       deleteLabel: l.t('key.delete'),
       digitsEnabled: fb == _Fb.none,
+      big: big,
     );
   }
 }

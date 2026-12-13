@@ -56,10 +56,14 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     ];
 
+    final wide = Fit.of(context).landscape;
+
     return SkyScaffold(
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-        children: [
+      split: true,
+      body: TwoCols(
+        // iPad liggend: kop over de hele breedte, tafels links, spelvormen rechts.
+        rightTop: 90,
+        top: [
           Row(
             children: [
               Expanded(
@@ -105,6 +109,8 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
           const SizedBox(height: 10),
+        ],
+        left: [
           Row(
             children: [
               const Owl(size: 74),
@@ -148,7 +154,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
             ],
           ),
-          const SizedBox(height: 26),
+        ],
+        right: [
+          if (!wide) const SizedBox(height: 26),
           Text(l.t('home.how'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
           const SizedBox(height: 12),
           for (final m in modes)

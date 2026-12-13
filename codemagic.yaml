@@ -68,9 +68,9 @@ workflows:
             flutter create --platforms=ios --org nl.tafelflitser --project-name tafelflitser .
           fi
           sed -i '' "s/PRODUCT_BUNDLE_IDENTIFIER = nl.tafelflitser.tafelflitser;/PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE_ID;/" ios/Runner.xcodeproj/project.pbxproj
-          # Eerste versie alleen voor iPhone (iPad volgt later, zie todo-lijst)
-          sed -i '' 's/TARGETED_DEVICE_FAMILY = "1,2";/TARGETED_DEVICE_FAMILY = 1;/g' ios/Runner.xcodeproj/project.pbxproj
-          grep -q 'TARGETED_DEVICE_FAMILY = 1;' ios/Runner.xcodeproj/project.pbxproj || { echo "iPhone-only instelling niet gevonden"; exit 1; }
+          # iPhone en iPad (vanaf versie 1.1)
+          sed -i '' 's/TARGETED_DEVICE_FAMILY = 1;/TARGETED_DEVICE_FAMILY = "1,2";/g' ios/Runner.xcodeproj/project.pbxproj
+          grep -q 'TARGETED_DEVICE_FAMILY = "1,2";' ios/Runner.xcodeproj/project.pbxproj || { echo "iPad-instelling niet gevonden"; exit 1; }
           PLIST=ios/Runner/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Tafelflitser" $PLIST
           /usr/libexec/PlistBuddy -c "Delete :ITSAppUsesNonExemptEncryption" $PLIST || true
@@ -87,6 +87,15 @@ workflows:
           /usr/libexec/PlistBuddy -c "Delete :UISupportedInterfaceOrientations" $PLIST || true
           /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations array" $PLIST
           /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations:0 string UIInterfaceOrientationPortrait" $PLIST
+          # iPad: alle standen en venstergroottes (verplicht sinds iPadOS 26; geen UIRequiresFullScreen)
+          /usr/libexec/PlistBuddy -c "Delete :UIRequiresFullScreen" $PLIST || true
+          /usr/libexec/PlistBuddy -c "Delete :UISupportedInterfaceOrientations~ipad" $PLIST || true
+          /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations~ipad array" $PLIST
+          I=0
+          for O in Portrait PortraitUpsideDown LandscapeLeft LandscapeRight; do
+            /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations~ipad:$I string UIInterfaceOrientation$O" $PLIST
+            I=$((I + 1))
+          done
       - name: App-icoon plaatsen
         script: |
           rm -rf ios/Runner/Assets.xcassets/AppIcon.appiconset
@@ -120,7 +129,7 @@ workflows:
             *) LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" 2>/dev/null || echo 0) ;;
           esac
           flutter build ipa --release \
-            --build-name=1.0.0 \
+            --build-name=1.1.0 \
             --build-number=$((LATEST + 1)) \
             --export-options-plist=/Users/builder/export_options.plist
     artifacts:

@@ -35,13 +35,16 @@ class ResultScreen extends StatelessWidget {
     final mistakes = round.mistakes;
     final great = lookOnly || stars >= 2;
     final title = k.name == null ? l.t('result.title') : l.t('result.titleKid', {'name': k.name!});
+    final wide = Fit.of(context).landscape;
 
     return Stack(
       children: [
         SkyScaffold(
-          body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-            children: [
+          split: true,
+          body: TwoCols(
+            // iPad liggend: uil en score links, nog oefenen en knoppen rechts.
+            centered: true,
+            left: [
               Center(
                 child: Motion(
                   kind: MotionKind.hop,
@@ -105,8 +108,10 @@ class ResultScreen extends StatelessWidget {
                   ),
                 ),
               ],
+            ],
+            right: [
               if (!lookOnly && mistakes.isNotEmpty) ...[
-                const SizedBox(height: 22),
+                if (!wide) const SizedBox(height: 22),
                 Text(l.t('result.mistakes'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 12),
                 Wrap(
@@ -128,8 +133,9 @@ class ResultScreen extends StatelessWidget {
                       ),
                   ],
                 ),
-              ],
-              const SizedBox(height: 28),
+                const SizedBox(height: 28),
+              ] else if (!wide)
+                const SizedBox(height: 28),
               BigButton(
                 key: const ValueKey('again'),
                 label: l.t('result.again'),
